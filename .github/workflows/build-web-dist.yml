@@ -1,0 +1,71 @@
+
+name: Build Web Dist
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install
+        run: |
+          corepack enable
+          if [ -f pnpm-lock.yaml ]; then
+            corepack prepare pnpm@9 --activate
+            pnpm install --frozen-lockfile || pnpm install
+          elif [ -f yarn.lock ]; then
+            corepack prepare yarn@1 --activate
+            yarn install --frozen-lockfile || yarn install
+          else
+            npm ci || npm install
+          fi
+      - name: Build
+        run: |
+          if [ -f pnpm-lock.yaml ]; then RUN=pnpm; elif [ -f yarn.lock ]; then RUN=yarn; else RUN=npm; fi
+          echo "runner=$RUN"
+          if node -e "const s=require('./package.json').scripts||{};process.exit(s.build?0:1)"; then
+            echo "build root"; $RUN run build || true
+          fi
+          if [ -d packages ]; then
+            for d in packages/*; do
+              [ -f "$d/package.json" ] || continue
+              grep -q '"build"' "$d/package.json" || continue
+              case "$d" in
+                *demo*|*example*|*playground*|*site*|*app*|*web*)
+                  NAME=$(node -p "require('./$d/package.json').name" 2>/dev/null || true)
+                  echo "build $d (name=$NAME)"
+                  if [ -n "$NAME" ] && [ -x node_modules/.bin/turbo ]; then
+                    npx turbo run build --filter="$NAME" --concurrency=1 || true
+                  fi
+                  if [ ! -f "$d/dist/index.html" ] && [ ! -f "$d/build/index.html" ]; then
+                    ( cd "$d" && $RUN run build ) || true
+                  fi
+                  ;;
+              esac
+            done
+          fi
+      - name: Package dist
+        run: |
+          set -e
+          DIR=""
+          for d in dist build out public .output/public packages/*/dist packages/*/build packages/*/out; do
+            if [ -f "$d/index.html" ]; then DIR="$d"; break; fi
+          done
+          if [ -z "$DIR" ]; then
+            IDX=$(find . -name index.html -not -path "*/node_modules/*" -not -path "./.git/*" | sort | head -1)
+            if [ -z "$IDX" ]; then echo "no index.html found"; exit 1; fi
+            DIR=$(dirname "$IDX")
+          fi
+          echo "packing $DIR"
+          cd "$DIR"
+          zip -r "$GITHUB_WORKSPACE/site.zip" . > /dev/null
+          ls -lh "$GITHUB_WORKSPACE/site.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site-dist
+          path: site.zip
+          retention-days: 7
+
