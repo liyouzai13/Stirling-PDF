@@ -12,16 +12,26 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Enable pnpm
+        run: corepack enable && corepack prepare pnpm@9 --activate || true
       - name: Build with Gradle
         run: |
           chmod +x gradlew
           echo '== gradle version =='
           ./gradlew --version || true
-          if ./gradlew bootJar --no-daemon; then
+          EXTRA=''
+          if grep -qs 'buildWithFrontend' build.gradle build.gradle.kts; then
+            echo 'frontend flag detected, will bundle web UI'
+            EXTRA='-PbuildWithFrontend=true'
+          fi
+          if ./gradlew bootJar $EXTRA --no-daemon; then
             echo 'bootJar ok'
           else
             echo 'bootJar failed, trying build'
-            ./gradlew build -x test --no-daemon || ./gradlew jar --no-daemon
+            ./gradlew build -x test $EXTRA --no-daemon || ./gradlew jar --no-daemon
           fi
       - name: Package jar
         run: |
