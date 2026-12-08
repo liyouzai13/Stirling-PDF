@@ -12,19 +12,37 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Detect frontend bundle
+        run: |
+          FE=false
+          if grep -rls --include=build.gradle --include=build.gradle.kts 'buildWithFrontend' . 2>/dev/null | head -1 | grep -q .; then
+            FE=true
+            echo '== 检测到前后端一体项目，本次连带构建前端界面 =='
+          else
+            echo '== 纯后端项目，只打 jar =='
+          fi
+          echo "FRONTEND=$FE" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Enable pnpm
-        run: corepack enable && corepack prepare pnpm@9 --activate || true
+      - uses: actions/setup-go@v5
+        with:
+          go-version: 'stable'
+      - name: Prepare frontend toolchain
+        run: |
+          corepack enable && corepack prepare pnpm@9 --activate || true
+          if [ "$FRONTEND" = "true" ]; then
+            go install github.com/go-task/task/v3/cmd/task@latest 2>/dev/null || true
+            echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+            command -v task || echo 'task 未安装，前端可能回退到 npm 脚本'
+          fi
       - name: Build with Gradle
         run: |
           chmod +x gradlew
           echo '== gradle version =='
           ./gradlew --version || true
           EXTRA=''
-          if grep -qs 'buildWithFrontend' build.gradle build.gradle.kts; then
-            echo 'frontend flag detected, will bundle web UI'
+          if [ "$FRONTEND" = "true" ]; then
             EXTRA='-PbuildWithFrontend=true'
           fi
           if ./gradlew bootJar $EXTRA --no-daemon; then
