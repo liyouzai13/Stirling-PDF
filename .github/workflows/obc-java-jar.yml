@@ -1,0 +1,36 @@
+name: OBC Java Jar Test
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      STIRLING_FLAVOR: core
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Gradle bootJar
+        run: |
+          chmod +x gradlew
+          ./gradlew bootJar --no-daemon --stacktrace
+      - name: List jars
+        if: always()
+        run: |
+          echo "== jars =="
+          find . -path "*build/libs*" -name "*.jar" | head -20
+          find . -path "*build/libs*" -name "*.jar" -exec ls -lh {} \;
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: obc-jar
+          path: '**/build/libs/*.jar'
+          if-no-files-found: warn
